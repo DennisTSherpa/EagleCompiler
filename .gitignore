@@ -1,0 +1,10 @@
+eagle
+*.o
+*.s
+scanner.cpp
+parser.cpp
+parser.h
+location.h
+*.dSYM/
+.DS_Store
+input_pa7

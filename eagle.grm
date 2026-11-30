@@ -1,0 +1,118 @@
+/* eagle.grm
+ * Author: Amittai Aviram - aviram@bc.edu, Dennis Sherpa - sherpad@bc.edu
+ */
+
+%skeleton "lalr1.cc"
+%require "3.8"
+%defines "parser.h"
+%output "parser.cpp"
+%define api.parser.class {Parser}
+%define api.namespace {yy}
+%define api.value.type variant
+%define api.location.file "location.h"
+%locations
+%param { Scanner::Lexer& lexer }
+%parse-param { std::shared_ptr<Eagle::Expr>& ast }
+
+%code requires {
+#include <memory>
+#include <sstream>
+#include "eagle.h"
+namespace Scanner {
+    class Lexer;
+}
+}
+
+%code {
+#include "lexer.h"
+
+int yylex(
+        yy::Parser::semantic_type * const lval,
+        yy::Parser::location_type * const lloc,
+        Scanner::Lexer& lexer
+    ) {
+    return lexer.yylex(lval, lloc);
+}
+}
+
+%token <int> INTEGER
+%token <double> RATIONAL
+%token <std::string> STRING
+%token <std::string> ID
+%token LET IN COLON INT RAT TEXT ASSIGN SEMICOLON
+        LPAREN RPAREN PLUS MINUS DIV TIMES MOD
+
+%nterm <std::shared_ptr<Eagle::Expr>> expr
+%nterm <std::shared_ptr<Eagle::LetExpr>> let
+%nterm <std::shared_ptr<Eagle::DefSeq>> defseq
+%nterm <std::shared_ptr<Eagle::Def>> def
+%nterm <std::shared_ptr<Eagle::VarDecl>> vardecl
+%nterm <std::shared_ptr<Eagle::Type>> type
+
+%precedence IN
+%left PLUS MINUS
+%left TIMES DIV MOD
+%right UMINUS
+%start program
+
+%%
+
+program
+    : %empty { (void)yynerrs_; }
+    | expr { ast = $1; }
+    ;
+
+expr
+    : INTEGER { $$ = std::make_shared<Eagle::IntNumLiteral>($1, @$); }
+    | RATIONAL { $$ = std::make_shared<Eagle::RatNumLiteral>($1, @$); }
+    | STRING { $$ = std::make_shared<Eagle::StringLiteral>($1, @$); }
+    | ID { $$ = std::make_shared<Eagle::VarExpr>($1, @$); }
+    | MINUS expr %prec UMINUS { $$ = std::make_shared<Eagle::BinOpExpr>(
+        std::make_shared<Eagle::IntNumLiteral>(0, @$), $2, Eagle::kMinus, @$); }
+    | expr PLUS expr {
+        $$ = std::make_shared<Eagle::BinOpExpr>($1, $3, Eagle::kPlus, @$); }
+    | expr MINUS expr {
+        $$ = std::make_shared<Eagle::BinOpExpr>($1, $3, Eagle::kMinus, @$); }
+    | expr TIMES expr {
+        $$ = std::make_shared<Eagle::BinOpExpr>($1, $3, Eagle::kTimes, @$); }
+    | expr DIV expr {
+        $$ = std::make_shared<Eagle::BinOpExpr>($1, $3, Eagle::kDiv, @$); }
+    | expr MOD expr {
+        $$ = std::make_shared<Eagle::BinOpExpr>($1, $3, Eagle::kMod, @$); }
+    | LPAREN expr RPAREN { $$ = $2; }
+    | let { $$ = $1; }
+    ;
+
+let
+    : LET defseq IN expr {
+        $$ = std::make_shared<Eagle::LetExpr>($2, $4, @$); }
+    ;
+
+defseq
+    : def SEMICOLON { $$ = std::make_shared<Eagle::DefSeq>($1, @$); }
+    | defseq def SEMICOLON { $1->add_def($2); $$ = $1; }
+    ;
+
+def
+    : vardecl ASSIGN expr { $$ = std::make_shared<Eagle::Def>($1, $3, @$); }
+    ;
+
+vardecl
+    : ID COLON type { $$ = std::make_shared<Eagle::VarDecl>(
+        std::make_shared<Eagle::VarExpr>($1, @1), $3, @$); }
+    ;
+
+type
+    : INT { $$ = std::make_shared<Eagle::Type>(Eagle::kInt, @$); }
+    | RAT { $$ = std::make_shared<Eagle::Type>(Eagle::kRat, @$); }
+    | TEXT { $$ = std::make_shared<Eagle::Type>(Eagle::kText, @$); }
+    ;
+
+%%
+
+void yy::Parser::error(const yy::location& loc, const std::string& msg) {
+    std::cerr << "Parser error at line " <<  loc.begin.line
+        << ", column " << loc.begin.column << ": " 
+        << msg << ": " << lexer.previous_text << std::endl;
+}
+
